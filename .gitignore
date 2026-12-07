@@ -12,3 +12,7 @@ data/flagged
 
 # Python cache files (made automatically)
 __pycache__/
+
+
+# Trained machine learning models
+models/*.pkl
