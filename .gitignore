@@ -4,8 +4,6 @@ data/raw/
 data/processed
 data/flagged
 
-# Trained models
-#models/
 
 
 .DS_Store
