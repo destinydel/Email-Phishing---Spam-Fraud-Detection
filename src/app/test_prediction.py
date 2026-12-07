@@ -1,22 +1,42 @@
+'''
+copy subject: Urgent: Account Suspension Notice
+copy body: Your account has been suspended. Click here to verify your information: http://example
+
+
+
+'''
+
+
 from src.prediction import predict_email
 
-subject = "Urgent: Verify Your Account"
+subject = input("Enter the email subject: (Optional)\n\n")
 
-body = """
-Your account has been suspended.
-Click here to verify your information:
-http://example.com/login
-"""
+print("Enter the email body:\n")
+body_lines = []
 
-results = predict_email(subject, body)
+while True:
+    try:
+        line = input()
+        if line == "":
+            break
+        body_lines.append(line)
+    except EOFError:
+        break
 
-for model_name, result in results.items():
+body = "\n".join(body_lines)
 
-    print(f"\n{model_name.replace('_', ' ').title()}:")
+#validate input
+if not body.strip():
+    print("Error: Email body cannot be empty.")
 
-    print("Prediction:", result["label"])
 
-    print(
-        "Phishing Probability:",
-        f"{result['phishing_probability']:.2%}"
-    )
+else:
+    results = predict_email(subject, body)
+
+    for model_name, result in results.items():
+            print(f"\n{model_name.replace('_', ' ').title()}:")
+            print("Prediction:", result["label"])
+            print(
+                "Phishing Probability:",
+                f'{result["phishing_probability"]:.2%}'
+            )
