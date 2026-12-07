@@ -1,34 +1,126 @@
-#run with python -m streamlit run streamlit_app.py
+# run from the project folder with:
+# python3 -m streamlit run src/app/streamlit_app.py
+# control c to exit
 
-import sqlite3
+import sys
+from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
-st.title("Demand plan")
+# find the project folder so Python can see the src/ folder
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.prediction import load_models, predict_email
 
 
-@st.cache_data
-def load_actuals() -> pd.DataFrame:
-    # Swap in your own query, e.g. st.connection("snowflake").query("...")
-    months = pd.date_range("2025-01-01", periods=12, freq="MS")
-    units = 1_000 + 40 * np.arange(12) + np.random.default_rng(0).normal(0, 50, 12)
-    return pd.DataFrame({"month": months, "actual": units.round()})
+st.set_page_config(page_title="Phishing Email Detector", page_icon="📧", layout="wide")
+
+st.title("📧 Phishing Email Detector")
+st.write(
+    "Paste in an email and four machine learning models will predict whether "
+    "it is **legitimate** or **phishing/spam**. Not every field is required."
+)
 
 
-actuals = load_actuals()
-growth = st.slider("Monthly growth (%)", -5.0, 10.0, 2.0, step=0.5)
+# load the saved models once and reuse them (instead of reloading on every click)
+@st.cache_resource
+def get_models():
+    return load_models()
 
-months = pd.date_range("2026-01-01", periods=6, freq="MS")
-baseline = actuals["actual"].iloc[-1] * (1 + growth / 100) ** np.arange(1, 7)
-forecast = pd.DataFrame({"month": months, "forecast": baseline.round()})
 
-# Planners edit the forecast, and the chart follows
-plan = st.data_editor(forecast, disabled=["month"], hide_index=True)
-st.line_chart(pd.concat([actuals, plan]), x="month")
+try:
+    models = get_models()
+except (FileNotFoundError, ValueError, TypeError) as error:
+    st.error(f"Could not load the models.\n\n{error}")
+    st.stop()
 
-if st.button("Submit for sign-off", type="primary"):
-    with sqlite3.connect("plans.db") as db:  # Or your warehouse
-        plan.to_sql("plans", db, if_exists="append", index=False)
-    st.success(f"Submitted {len(plan)} months for sign-off.")
+
+# input on the left, results on the right
+left, right = st.columns(2, gap="large")
+
+
+# ---------------------------------------------------------------------
+# Email input
+# ---------------------------------------------------------------------
+
+with left:
+    with st.form("email_form"):
+        subject = st.text_input("Subject (optional)", placeholder="Paste email subject here...")
+        body = st.text_area("Body (optional)", height=350, placeholder="Paste email text here...")
+
+        st.caption("Enter at least a subject or a body.")
+
+        submitted = st.form_submit_button("Check email", type="primary")
+
+
+# ---------------------------------------------------------------------
+# Prediction and results
+# ---------------------------------------------------------------------
+
+with right:
+    if not submitted:
+        st.info("Results will show up here after you click **Check email**.")
+        st.stop()
+
+    if not subject.strip() and not body.strip():
+        st.warning("Please enter at least a subject or a body.")
+        st.stop()
+
+    results = predict_email(subject, body, models=models)
+
+    # build one row per model
+    rows = []
+    for model_name, result in results.items():
+        phishing_prob = result["phishing_probability"]
+        is_phishing = result["prediction"] == 1
+
+        # confidence = how sure the model is about the answer it picked
+        confidence = phishing_prob if is_phishing else 1 - phishing_prob
+
+        rows.append({
+            "Model": model_name,
+            "Prediction": result["label"],
+            "Confidence": confidence,
+            "Phishing probability": phishing_prob,
+        })
+
+    results_df = pd.DataFrame(rows)
+
+    # overall verdict: how many of the 4 models flagged it
+    votes = int((results_df["Prediction"] == "Phishing / Spam").sum())
+    total = len(results_df)
+    avg_prob = results_df["Phishing probability"].mean()
+
+    st.subheader("Overall result")
+
+    if votes > total / 2:
+        st.error(f"🚩 **Likely phishing/spam**: {votes} of {total} models flagged this email.")
+    elif votes < total / 2:
+        st.success(f"✅ **Likely legitimate**: {total - votes} of {total} models think this email is safe.")
+    else:
+        st.warning(f"⚠️ **Models disagree**: {votes} of {total} models flagged this email. Be careful.")
+
+    st.metric("Average phishing probability", f"{avg_prob:.1%}")
+
+    # one card per model
+    st.subheader("Each model's prediction")
+
+    columns = st.columns(2)
+    for i, row in results_df.iterrows():
+        with columns[i % 2]:
+            with st.container(border=True):
+                icon = "🚩" if row["Prediction"] == "Phishing / Spam" else "✅"
+                st.markdown(f"**{row['Model']}**")
+                st.markdown(f"{icon} {row['Prediction']}")
+                st.markdown(f"Phishing probability: **{row['Phishing probability']:.1%}**")
+                st.progress(
+                    float(row["Confidence"]),
+                    text=f"Confidence: {row['Confidence']:.1%}",
+                )
+
+    st.caption(
+        "Confidence is how sure each model is about its own answer. "
+        "Phishing probability is the model's estimated chance that the email is phishing/spam."
+    )
