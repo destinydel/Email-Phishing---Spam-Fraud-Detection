@@ -4,21 +4,13 @@ data/raw/
 data/processed
 data/flagged
 
-<<<<<<< HEAD
-=======
-# Trained models
-#models/
->>>>>>> origin/main
 
 
 .DS_Store
 
 # Python cache files (made automatically)
 __pycache__/
-<<<<<<< HEAD
 
 
 # Trained machine learning models
 models/*.pkl
-=======
->>>>>>> origin/main
