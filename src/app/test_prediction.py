@@ -1,4 +1,6 @@
 '''
+run test: python -m src.app.test_prediction
+
 copy subject: Urgent: Account Suspension Notice
 copy body: Your account has been suspended. Click here to verify your information: http://example
 
